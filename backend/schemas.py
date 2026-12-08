@@ -38,6 +38,9 @@ class ProductBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=255, description="Product name")
     description: Optional[str] = Field(None, max_length=1000)
     category: Optional[str] = Field(None, max_length=100)
+    # Forward path to the categories table (0028). Optional: a product may
+    # still be created with only the free-text label.
+    category_id: Optional[int] = Field(None, ge=1)
     # Money is Decimal (backend/money.py). Pydantic parses the JSON number via
     # str(), so 19.99 arrives as exactly 19.99 — never as the nearest double.
     unit_price: MoneyValue = Field(..., gt=0, description="Price must be greater than 0")
@@ -56,6 +59,10 @@ class ProductUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=255)
     description: Optional[str] = Field(None, max_length=1000)
     category: Optional[str] = Field(None, max_length=100)
+    # Forward path (0028). When set, the server also mirrors the category's
+    # name into `category`, so exports, reports and the printed invoice keep
+    # working for every consumer that reads the string.
+    category_id: Optional[int] = Field(None, ge=1)
     unit_price: Optional[MoneyValue] = Field(None, gt=0)
     cost_price: Optional[MoneyValue] = Field(None, ge=0)
     reorder_level: Optional[int] = Field(None, ge=0)
@@ -561,6 +568,19 @@ class TeamMemberOut(BaseModel):
     email: Optional[str] = None
     role: str
     joined_at: Optional[datetime] = None
+
+
+class CategoryCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    color: Optional[str] = Field(None, max_length=7)
+
+
+class CategoryUpdate(BaseModel):
+    # Every field optional: PATCH with only `name` must not clear the colour.
+    name: Optional[str] = Field(None, min_length=1, max_length=100)
+    color: Optional[str] = Field(None, max_length=7)
+    position: Optional[int] = Field(None, ge=0)
+    archived: Optional[bool] = None
 
 
 class TeamInviteCreate(BaseModel):

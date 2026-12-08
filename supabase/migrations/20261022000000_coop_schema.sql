@@ -1,7 +1,7 @@
 -- Co-op schema snapshot — GENERATED, DO NOT EDIT BY HAND.
 --
 -- Regenerate with:  python supabase/scripts/export_schema.py
--- Source of truth:  backend/alembic/versions/ (revision 0027_exact_money (head))
+-- Source of truth:  backend/alembic/versions/ (revision 0028_categories (head))
 --
 -- Apply in the Supabase SQL editor, or with:
 --     supabase db push
@@ -32,6 +32,44 @@ SET row_security = off;
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
+
+--
+-- Name: categories; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.categories (
+    id integer NOT NULL,
+    business_id integer NOT NULL,
+    name character varying(100) NOT NULL,
+    color character varying(7),
+    "position" integer DEFAULT 0 NOT NULL,
+    archived_at timestamp without time zone,
+    created_by character varying(255),
+    updated_by character varying(255),
+    created_at timestamp without time zone DEFAULT now() NOT NULL,
+    updated_at timestamp without time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: categories_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.categories_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: categories_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.categories_id_seq OWNED BY public.categories.id;
+
 
 --
 -- Name: ai_history; Type: TABLE; Schema: public; Owner: -
@@ -767,6 +805,7 @@ CREATE TABLE public.products (
     name character varying(255) NOT NULL,
     description character varying(1000),
     category character varying(100),
+    category_id integer,
     unit_price integer NOT NULL,
     cost_price integer,
     current_stock integer DEFAULT 0 NOT NULL,
@@ -1076,6 +1115,8 @@ ALTER TABLE ONLY public.payments ALTER COLUMN id SET DEFAULT nextval('public.pay
 -- Name: products id; Type: DEFAULT; Schema: public; Owner: -
 --
 
+ALTER TABLE ONLY public.categories ALTER COLUMN id SET DEFAULT nextval('public.categories_id_seq'::regclass);
+ALTER TABLE ONLY public.products ALTER COLUMN category_id SET DEFAULT NULL;
 ALTER TABLE ONLY public.products ALTER COLUMN id SET DEFAULT nextval('public.products_id_seq'::regclass);
 
 
@@ -1359,6 +1400,9 @@ ALTER TABLE ONLY public.payments
 -- Name: idx_ai_history_business; Type: INDEX; Schema: public; Owner: -
 --
 
+CREATE INDEX ix_categories_business_id ON public.categories USING btree (business_id);
+CREATE UNIQUE INDEX uq_categories_business_name ON public.categories USING btree (business_id, lower((name)::text));
+CREATE INDEX ix_products_category_id ON public.products USING btree (category_id);
 CREATE INDEX idx_ai_history_business ON public.ai_history USING btree (business_id);
 
 
@@ -2095,6 +2139,8 @@ CREATE INDEX ix_zeno_lessons_id ON public.zeno_lessons USING btree (id);
 -- Name: zeno_lessons; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
+CREATE POLICY tenant_isolation_categories ON public.categories USING ((business_id = (current_setting('app.business_id'::text, true))::integer)) WITH CHECK ((business_id = (current_setting('app.business_id'::text, true))::integer));
+ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.zeno_lessons ENABLE ROW LEVEL SECURITY;
 
 --

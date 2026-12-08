@@ -69,9 +69,11 @@ from .clerk_auth import ClerkUser, get_frontend_api, verify_clerk_token
 from .config import get_env, load_config
 from . import platform_admin
 from . import team as team_mod
+from . import categories as cat_mod
 from .database import dispose_db, get_db, init_db
 from .models import (
     Branch,
+    Category,
     Business,
     Device,
     BusinessInvitation,
@@ -90,6 +92,8 @@ from . import branches as branches_mod
 from . import money as money_mod
 from . import timezones as tz_mod
 from .schemas import (
+    CategoryCreate,
+    CategoryUpdate,
     ALLOWED_CURRENCIES,
     ALLOWED_TIMEZONES,
     AdjustStockRequest,
@@ -935,6 +939,233 @@ async def auth_me(
 
 
 # ---------------------------------------------------------------------------
+# Product categories (migration 0028)
+#
+# A category is a record the shop owns, not a string on each product. The string
+# column stays authoritative for legacy rows, so nothing here migrates live data.
+# ---------------------------------------------------------------------------
+
+
+def _category_out(c, product_count: int = 0) -> dict:
+    return {
+        "id": c.id,
+        "name": c.name,
+        "color": c.color,
+        "position": c.position,
+        "archived": c.archived_at is not None,
+        "product_count": product_count,
+    }
+
+
+async def _category_product_count(db: AsyncSession, business_id: int, category_id: int) -> int:
+    return (
+        await db.execute(
+            select(func.count(Product.id)).where(
+                Product.business_id == business_id,
+                Product.category_id == category_id,
+                Product.deleted_at.is_(None),
+            )
+        )
+    ).scalar() or 0
+
+
+@app.get("/categories", tags=["Categories"])
+async def list_categories(
+    business: Business = Depends(get_current_business),
+    db: AsyncSession = Depends(get_db),
+    include_archived: bool = False,
+) -> dict:
+    """The picker's source of truth.
+
+    Archived categories are hidden by default but still resolve on the products
+    that carry them. `product_count` is returned because the Categories screen
+    shows "12 products" before offering Archive, and because the delete refusal
+    needs the same number.
+    """
+    stmt = select(Category).where(Category.business_id == business.id)
+    if not include_archived:
+        stmt = stmt.where(Category.archived_at.is_(None))
+    ordered = stmt.order_by(Category.position, func.lower(Category.name))
+    rows = (await db.execute(ordered)).scalars().all()
+
+    counts = dict(
+        (
+            await db.execute(
+                select(Product.category_id, func.count(Product.id))
+                .where(
+                    Product.business_id == business.id,
+                    Product.category_id.is_not(None),
+                    Product.deleted_at.is_(None),
+                )
+                .group_by(Product.category_id)
+            )
+        ).all()
+    )
+    return {"categories": [_category_out(c, counts.get(c.id, 0)) for c in rows]}
+
+
+@app.post("/categories", status_code=status.HTTP_201_CREATED, tags=["Categories"])
+async def create_category(
+    payload: CategoryCreate,
+    business: Business = Depends(get_current_business),
+    db: AsyncSession = Depends(get_db),
+    user: ClerkUser = Depends(verify_clerk_token),
+) -> dict:
+    try:
+        name = cat_mod.validate_name(payload.name)
+        colour = cat_mod.validate_color(payload.color)
+    except cat_mod.CategoryError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+    clash = (
+        await db.execute(
+            select(Category).where(
+                Category.business_id == business.id,
+                func.lower(Category.name) == name.lower(),
+            )
+        )
+    ).scalars().first()
+    if clash is not None:
+        raise HTTPException(
+            status_code=409, detail=f"You already have a category called \u201c{clash.name}\u201d."
+        )
+
+    # New categories go to the end of the picker, so adding one never reorders
+    # the list somebody has learned.
+    last = (
+        await db.execute(
+            select(func.coalesce(func.max(Category.position), 0)).where(
+                Category.business_id == business.id
+            )
+        )
+    ).scalar() or 0
+
+    category = Category(
+        business_id=business.id,
+        name=name,
+        color=colour,
+        position=int(last) + 10,
+        created_by=user.user_id,
+        updated_by=user.user_id,
+    )
+    db.add(category)
+    await db.flush()
+    await audit_mod.record_audit(
+        db, business.id, "categories", category.id, "CREATE", {"name": name}, actor=user.user_id
+    )
+    return _category_out(category, 0)
+
+
+@app.patch("/categories/{category_id}", tags=["Categories"])
+async def update_category(
+    category_id: int,
+    payload: CategoryUpdate,
+    business: Business = Depends(get_current_business),
+    db: AsyncSession = Depends(get_db),
+    user: ClerkUser = Depends(verify_clerk_token),
+) -> dict:
+    category = (
+        await db.execute(
+            select(Category).where(
+                Category.id == category_id, Category.business_id == business.id
+            )
+        )
+    ).scalars().first()
+    if category is None:
+        raise HTTPException(status_code=404, detail="Category not found")
+
+    changes: dict = {}
+    try:
+        if payload.name is not None:
+            name = cat_mod.validate_name(payload.name)
+            if name.lower() != category.name.lower():
+                clash = (
+                    await db.execute(
+                        select(Category).where(
+                            Category.business_id == business.id,
+                            func.lower(Category.name) == name.lower(),
+                            Category.id != category.id,
+                        )
+                    )
+                ).scalars().first()
+                if clash is not None:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"You already have a category called \u201c{clash.name}\u201d.",
+                    )
+                changes["name"] = {"from": category.name, "to": name}
+                category.name = name
+                # Renaming propagates into the string column on the products
+                # that point here, so reports and reprinted invoices follow the
+                # rename instead of showing the old label forever.
+                await db.execute(
+                    sa_update(Product)
+                    .where(
+                        Product.business_id == business.id,
+                        Product.category_id == category.id,
+                    )
+                    .values(category=name)
+                )
+        if payload.color is not None:
+            category.color = cat_mod.validate_color(payload.color)
+        if payload.position is not None:
+            category.position = payload.position
+        if payload.archived is not None:
+            # Reversible, and never touches the products carrying the label.
+            category.archived_at = (
+                datetime.now(timezone.utc).replace(tzinfo=None) if payload.archived else None
+            )
+            changes["archived"] = payload.archived
+    except cat_mod.CategoryError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+    category.updated_by = user.user_id
+    await db.flush()
+    await audit_mod.record_audit(
+        db, business.id, "categories", category.id, "UPDATE", changes,
+        actor=user.user_id,
+    )
+    return _category_out(category, await _category_product_count(db, business.id, category.id))
+
+
+@app.delete("/categories/{category_id}", tags=["Categories"])
+async def delete_category(
+    category_id: int,
+    business: Business = Depends(get_current_business),
+    db: AsyncSession = Depends(get_db),
+    user: ClerkUser = Depends(verify_clerk_token),
+) -> dict:
+    """Delete an unused category. Refused while products still point at it.
+
+    Deleting one in use would either orphan those products or silently re-label
+    a year of invoices. The 409 carries the product count and names archiving as
+    the alternative, because that is what the shop actually wants.
+    """
+    category = (
+        await db.execute(
+            select(Category).where(
+                Category.id == category_id, Category.business_id == business.id
+            )
+        )
+    ).scalars().first()
+    if category is None:
+        raise HTTPException(status_code=404, detail="Category not found")
+
+    in_use = await _category_product_count(db, business.id, category.id)
+    try:
+        cat_mod.assert_can_archive(in_use)
+    except cat_mod.CategoryError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+    await db.delete(category)
+    await audit_mod.record_audit(
+        db, business.id, "categories", category.id, "DELETE", {"name": category.name},
+        actor=user.user_id,
+    )
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
 # Team (TRD Ch17 §17.7) — memberships, roles, invitations
 # ---------------------------------------------------------------------------
 
@@ -1540,6 +1771,32 @@ async def _change_stock(
     )
 
 
+async def _resolve_category(
+    db: AsyncSession, business_id: int, category_id: Optional[int]
+) -> Optional[str]:
+    """Look up a category by id and return the name to mirror onto the product.
+
+    Returning the *name* is the point: `products.category` stays the column
+    every export, report and printed invoice already reads, so assigning a
+    category by id cannot change how a product renders anywhere. Returns None
+    when no id was given (legacy behaviour, untouched).
+    """
+    if category_id is None:
+        return None
+    row = (
+        await db.execute(
+            select(Category).where(
+                Category.id == category_id, Category.business_id == business_id
+            )
+        )
+    ).scalars().first()
+    if row is None:
+        # Another tenant's category is indistinguishable from one that does not
+        # exist — never confirm the existence of someone else's record.
+        raise HTTPException(status_code=404, detail="Category not found")
+    return row.name
+
+
 @app.post(
     "/products",
     response_model=ProductOut,
@@ -1563,8 +1820,15 @@ async def create_product(
     if (await db.execute(stmt)).scalars().first():
         raise HTTPException(status_code=409, detail="SKU already exists")
 
+    data = product.model_dump()
+    # Mirror the category name into the legacy string column so every existing
+    # reader (exports, reports, invoices) keeps working unchanged.
+    mirrored = await _resolve_category(db, business.id, data.get("category_id"))
+    if mirrored is not None:
+        data["category"] = mirrored
+
     new_product = Product(
-        **product.model_dump(),
+        **data,
         business_id=business.id,
         created_by=business.owner_id,
     )
@@ -1658,14 +1922,21 @@ async def update_product(
     db: AsyncSession = Depends(get_db),
 ) -> ProductOut:
     product = await get_product(id, business, db)
-    for field, value in updates.model_dump(exclude_unset=True).items():
+    changes = updates.model_dump(exclude_unset=True)
+    # Same mirroring as create: assigning by id also updates the string every
+    # existing reader depends on, so the two can never disagree.
+    if "category_id" in changes:
+        mirrored = await _resolve_category(db, business.id, changes["category_id"])
+        if mirrored is not None:
+            changes["category"] = mirrored
+    for field, value in changes.items():
         setattr(product, field, value)
     product.updated_by = business.owner_id
     await db.flush()
     await db.refresh(product)
     await audit_mod.record_audit(
         db, business.id, "products", product.id, "update",
-        change=updates.model_dump(exclude_unset=True), actor=business.owner_id,
+        change=changes, actor=business.owner_id,
     )
     return product
 

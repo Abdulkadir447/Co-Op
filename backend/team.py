@@ -124,7 +124,9 @@ WRITE_MATRIX: dict[str, tuple[str, ...]] = {
     # Sales domain: customers + orders. A cashier's whole job is here.
     "/customers": ("owner", "manager", "cashier", "sales"),
     "/orders": ("owner", "manager", "cashier", "sales"),
-    # Inventory domain: products + stock.
+    # Inventory domain: products + stock. Categories are catalog structure, so
+    # whoever maintains shelves maintains the labels on them.
+    "/categories": ("owner", "manager", "inventory"),
     "/products": ("owner", "manager", "inventory"),
     "/inventory": ("owner", "manager", "inventory"),
     # Imports touch every domain; any operational role may run them.

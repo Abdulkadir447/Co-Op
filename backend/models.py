@@ -228,6 +228,9 @@ class Product(Base):
     name = Column(String(255), nullable=False)
     description = Column(String(1000))
     category = Column(String(100))
+    # Forward path to the categories table (0028). Nullable, and deliberately
+    # not backfilled: legacy rows keep rendering their `category` string.
+    category_id = Column(Integer, ForeignKey("categories.id", ondelete="SET NULL"), nullable=True)
     unit_price = Column(Money, nullable=False)
     cost_price = Column(Money)
     current_stock = Column(Integer, default=0)
@@ -909,6 +912,38 @@ class AnalyticsSnapshot(Base):
 # businesses.owner_id row; these tables grant the operational roles.
 # role: owner (implicit) | manager | cashier | sales | inventory | accountant | viewer
 # ---------------------------------------------------------------------------
+class Category(Base):
+    """A product category, per tenant (migration 0028).
+
+    Replaces free-text ``products.category`` as the *place categories live*,
+    without touching the string those rows already carry. See the migration for
+    why that is deliberate: a shop that never opens the Categories screen keeps
+    working, and a half-migrated catalog stays readable.
+
+    Uniqueness is ``lower(name)`` per business (a functional index), so
+    "Drinks" and "drinks" cannot both exist and split a report in two.
+    """
+
+    __tablename__ = "categories"
+    __table_args__ = (
+        Index("ix_categories_business_id", "business_id"),
+        Index("uq_categories_business_name", "business_id", func.lower(text("name")), unique=True),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    business_id = Column(Integer, ForeignKey("businesses.id"), nullable=False)
+    name = Column(String(100), nullable=False)
+    color = Column(String(7))  # #rrggbb, optional
+    position = Column(Integer, nullable=False, default=0)
+    # Archived rather than deleted: a category named on an old invoice must not
+    # disappear from it.
+    archived_at = Column(DateTime, nullable=True)
+    created_by = Column(String(255), nullable=True)
+    updated_by = Column(String(255), nullable=True)
+    created_at = Column(DateTime, server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
 class BusinessMember(Base):
     """A non-owner user with a role inside one business."""
 

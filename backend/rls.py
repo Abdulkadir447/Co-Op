@@ -27,6 +27,7 @@ from sqlalchemy import text
 # Kept in sync with backend/models.py; migration 0014 iterates this list.
 TENANT_TABLES = (
     "branches",
+    "categories",
     "devices",
     "products",
     "customers",
