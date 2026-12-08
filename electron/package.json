@@ -45,6 +45,7 @@
       "sync.js",
       "platform.js",
       "security.js",
+      "sessionClear.js",
       "apiOrigin.js",
       "api-origin.json",
       "db/**/*",

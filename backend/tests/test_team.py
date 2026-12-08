@@ -108,25 +108,121 @@ async def test_invite_duplicate_member_rejected(api):
     assert resp.status_code == 400
 
 
-@pytest.mark.asyncio
-async def test_non_owner_cannot_manage_team(api):
+async def _join_as(api, email, role, user_id):
+    """Invite as the owner, accept as the invitee, and leave them signed in."""
     await _owner_business(api)
-    invite = await _invite(api, "staff@example.com", role="manager")
-    api.set_user("user-staff", email="staff@example.com")
+    invite = await _invite(api, email, role=role)
+    api.set_user(user_id, email=email)
+    resp = await api.client.post("/team/invites/accept", json={"token": invite["token"]})
+    assert resp.status_code in (200, 201), resp.text
+    return user_id
+
+
+@pytest.mark.asyncio
+async def test_a_manager_may_add_a_cashier_but_not_a_manager(api):
+    """Owner -> manager -> cashier. A manager cannot mint a peer.
+
+    Otherwise two managers could cover for each other, or one could appoint a
+    second manager and then act through them — the hierarchy would be advisory.
+    """
+    await _join_as(api, "boss@example.com", "manager", "user-boss")
+
+    resp = await api.client.post(
+        "/team/invites", json={"email": "till@example.com", "role": "cashier"}
+    )
+    assert resp.status_code == 201, resp.text
+
+    for forbidden, why in [
+        ("manager", "a manager cannot create a peer"),
+        ("sales", "a manager may add cashiers, not staff seats"),
+    ]:
+        resp = await api.client.post(
+            "/team/invites", json={"email": f"no-{forbidden}@example.com", "role": forbidden}
+        )
+        assert resp.status_code == 403, f"{forbidden}: {why} — got {resp.status_code}"
+
+
+@pytest.mark.asyncio
+async def test_a_manager_can_remove_a_cashier_but_not_a_peer_or_the_owner(api):
+    await _join_as(api, "boss@example.com", "manager", "user-boss")
+
+    invite = await api.client.post(
+        "/team/invites", json={"email": "till@example.com", "role": "cashier"}
+    )
+    token = invite.json()["token"]
+    api.set_user("user-till", email="till@example.com")
+    await api.client.post("/team/invites/accept", json={"token": token})
+
+    # Another manager, appointed by the owner.
+    api.set_user("owner-a", email="owner@example.com")
+    peer = await _invite(api, "peer@example.com", role="manager")
+    api.set_user("user-peer", email="peer@example.com")
+    await api.client.post("/team/invites/accept", json={"token": peer["token"]})
+
+    # The manager removes the cashier: allowed.
+    api.set_user("user-boss", email="boss@example.com")
+    resp = await api.client.delete("/team/members/user-till")
+    assert resp.status_code == 200, resp.text
+
+    # The manager may not remove a peer manager, nor the owner.
+    resp = await api.client.delete("/team/members/user-peer")
+    assert resp.status_code == 403
+    api.set_user("owner-a", email="owner@example.com")
+    owner_row = (await api.client.get("/auth/me")).json()
+    assert owner_row["role"] == "owner"
+    # The owner is not in business_members, so this is a 404 (not a member) —
+    # the point is that a manager can never reach the owner's own account.
+    api.set_user("user-boss", email="boss@example.com")
+    resp = await api.client.delete("/team/members/owner-a")
+    assert resp.status_code in (403, 404)
+
+
+@pytest.mark.asyncio
+async def test_a_manager_cannot_promote_a_cashier_to_escape_the_hierarchy(api):
+    """The escalation route: promote to manager, then manage that manager.
+
+    Both halves are checked, because either alone is bypassable.
+    """
+    await _join_as(api, "boss@example.com", "manager", "user-boss")
+    invite = await api.client.post(
+        "/team/invites", json={"email": "till@example.com", "role": "cashier"}
+    )
+    api.set_user("user-till", email="till@example.com")
+    await api.client.post("/team/invites/accept", json={"token": invite.json()["token"]})
+
+    api.set_user("user-boss", email="boss@example.com")
+    resp = await api.client.patch("/team/members/user-till", json={"role": "manager"})
+    assert resp.status_code == 403, "a manager must not be able to promote to their own rank"
+
+
+@pytest.mark.asyncio
+async def test_a_cashier_can_sell_but_cannot_touch_the_team(api):
+    await _join_as(api, "till@example.com", "cashier", "user-till")
+
+    # A cashier reaches the roster (they need to know who to ask) but cannot
+    # invite, promote or remove.
+    assert (await api.client.get("/team")).status_code == 200
+    for method, path, body in [
+        ("post", "/team/invites", {"email": "x@example.com", "role": "cashier"}),
+        ("patch", "/team/members/someone", {"role": "cashier"}),
+        ("delete", "/team/members/someone", None),
+    ]:
+        kwargs = {"json": body} if body is not None else {}
+        resp = await getattr(api.client, method)(path, **kwargs)
+        assert resp.status_code == 403, f"{method.upper()} {path} should be 403 for a cashier"
+
+
+@pytest.mark.asyncio
+async def test_the_owner_removes_a_manager_that_a_manager_could_not(api):
+    """Asymmetry is the whole point: only the owner clears a manager."""
+    await _owner_business(api)
+    invite = await _invite(api, "boss@example.com", role="manager")
+    api.set_user("user-boss", email="boss@example.com")
     await api.client.post("/team/invites/accept", json={"token": invite["token"]})
 
-    # Manager reads the roster but cannot invite or change roles.
-    resp = await api.client.get("/team")
-    assert resp.status_code == 200
-    assert any(m["user_id"] == "user-staff" for m in resp.json()["members"])
-    resp = await api.client.post(
-        "/team/invites", json={"email": "someone@example.com", "role": "viewer"}
-    )
-    assert resp.status_code == 403
-    resp = await api.client.patch(
-        "/team/members/user-staff", json={"role": "sales"}
-    )
-    assert resp.status_code == 403
+    api.set_user("owner-a", email="owner@example.com")
+    resp = await api.client.delete("/team/members/user-boss")
+    assert resp.status_code == 200, resp.text
 
 
 @pytest.mark.asyncio

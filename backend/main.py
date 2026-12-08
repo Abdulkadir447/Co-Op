@@ -1003,9 +1003,16 @@ async def create_team_invite(
     business: Business = Depends(get_current_business),
     db: AsyncSession = Depends(get_db),
     user: ClerkUser = Depends(verify_clerk_token),
-    _owner: str = Depends(team_mod.require_owner),
+    actor_role: str = Depends(team_mod.require_team_manager),
 ) -> TeamInviteOut:
-    """Owner invites someone by email with one of the five future roles."""
+    """Owner or manager invites someone by email.
+
+    The owner may invite any role except owner; a manager may invite cashiers
+    only (``team_mod.can_grant``). Doing the rank check here rather than in the
+    schema keeps one rule in one place — the same function decides what may be
+    removed.
+    """
+    team_mod.assert_can_grant(actor_role, payload.role)
     email = payload.email.lower()
     if business.owner_email and business.owner_email.lower() == email:
         raise HTTPException(status_code=400, detail="That is the owner's email")
@@ -1137,7 +1144,7 @@ async def revoke_team_invite(
     business: Business = Depends(get_current_business),
     db: AsyncSession = Depends(get_db),
     user: ClerkUser = Depends(verify_clerk_token),
-    _owner: str = Depends(team_mod.require_owner),
+    actor_role: str = Depends(team_mod.require_team_manager),
 ) -> dict:
     invite = (
         await db.execute(
@@ -1149,6 +1156,9 @@ async def revoke_team_invite(
     ).scalars().first()
     if invite is None:
         raise HTTPException(status_code=404, detail="Invitation not found")
+    # Revoking a pending invite is the same power as removing the member it
+    # would have created, so it takes the same check.
+    team_mod.assert_can_manage(actor_role, invite.role)
     if invite.status == "pending":
         invite.status = "revoked"
         await audit_mod.record_audit(
@@ -1170,7 +1180,7 @@ async def update_team_member_role(
     business: Business = Depends(get_current_business),
     db: AsyncSession = Depends(get_db),
     user: ClerkUser = Depends(verify_clerk_token),
-    _owner: str = Depends(team_mod.require_owner),
+    actor_role: str = Depends(team_mod.require_team_manager),
 ) -> TeamMemberOut:
     member = (
         await db.execute(
@@ -1182,6 +1192,12 @@ async def update_team_member_role(
     ).scalars().first()
     if member is None:
         raise HTTPException(status_code=404, detail="Member not found")
+    # Two checks, not one: you must be senior to the person you are touching,
+    # and senior enough to hand out the role you are moving them into. Without
+    # the second, a manager could promote a cashier to manager and then manage
+    # them — escalating through someone else.
+    team_mod.assert_can_manage(actor_role, member.role)
+    team_mod.assert_can_grant(actor_role, payload.role)
     member.role = payload.role
     await audit_mod.record_audit(
         db,
@@ -1206,7 +1222,7 @@ async def remove_team_member(
     business: Business = Depends(get_current_business),
     db: AsyncSession = Depends(get_db),
     user: ClerkUser = Depends(verify_clerk_token),
-    _owner: str = Depends(team_mod.require_owner),
+    actor_role: str = Depends(team_mod.require_team_manager),
 ) -> dict:
     member = (
         await db.execute(
@@ -1218,6 +1234,7 @@ async def remove_team_member(
     ).scalars().first()
     if member is None:
         raise HTTPException(status_code=404, detail="Member not found")
+    team_mod.assert_can_manage(actor_role, member.role)
     await db.delete(member)
     await audit_mod.record_audit(
         db,

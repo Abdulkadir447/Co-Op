@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "format": "prettier --check \"src/**/*.{ts,tsx,css}\"",
     "format:write": "prettier --write \"src/**/*.{ts,tsx,css}\"",
-    "test": "tsc test/*.test.ts --outDir test-build --module commonjs --target es2020 --moduleResolution node --esModuleInterop --skipLibCheck && node scripts/run-tests.mjs"
+    "test": "tsc test/*.test.ts --outDir test-build --module commonjs --target es2020 --moduleResolution node --esModuleInterop --skipLibCheck && node scripts/run-tests.mjs",
+    "test:idle": "node --test test/idle.test.mjs test/report-presets.test.mjs"
   },
   "dependencies": {
     "@ant-design/icons": "^5.3.7",
@@ -38,6 +39,7 @@
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^6.0.5",
     "concurrently": "^8.2.2",
+    "esbuild": "^0.25.12",
     "eslint": "^10.9.1",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.11.0",

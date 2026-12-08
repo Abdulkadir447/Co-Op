@@ -13,7 +13,7 @@ import { radius, type } from './theme';
 import { tint } from './theme/colors';
 import { CoopThemeProvider, useCoopTheme } from './theme-provider';
 import { coopAuthAppearance } from './auth/appearance';
-import { CoopOfflineBanner } from './auth';
+import { CoopOfflineBanner, startIdleWatch } from './auth';
 import { AppShell } from './components/layout';
 import { CoopMark } from './components/brand/CoopLogo';
 import { startSyncEngine } from './sync/engine';
@@ -178,6 +178,8 @@ const SessionExpiredNotice: React.FC = () => {
 };
 
 const SESSION_EXPIRED_KEY = 'coop:session-expired';
+/** Set when the sign-out was the idle timer, so the notice can say so. */
+const SESSION_IDLE_KEY = 'coop:session-idle';
 
 /**
  * Sign In page using Clerk (STITCH SIGN-IN SKIN).
@@ -195,7 +197,10 @@ const SignInPage = () => {
     try {
       const seen = window.sessionStorage.getItem(SESSION_EXPIRED_KEY) === '1';
       if (seen) window.sessionStorage.removeItem(SESSION_EXPIRED_KEY);
-      return seen;
+      const idle = window.sessionStorage.getItem(SESSION_IDLE_KEY) === '1';
+      if (idle) window.sessionStorage.removeItem(SESSION_IDLE_KEY);
+      if (idle || seen) return true;
+      return false;
     } catch {
       return false;
     }
@@ -231,6 +236,43 @@ const SignUpPage: React.FC = () => {
       />
     </AuthPage>
   );
+};
+
+/**
+ * Idle guard — signs out after 30 minutes without input.
+ *
+ * Complements SessionExpiryGuard: that one reacts to the backend rejecting a
+ * token, this one acts before the token is even a problem. Both end in the
+ * same place, and both are idempotent so a 401 arriving just as the idle timer
+ * fires cannot sign out twice or bounce the router.
+ *
+ * Why 30 minutes is not "security theatre": on an Electron till the machine is
+ * shared, and a signed-in window is someone else's stock, prices and debt
+ * ledger. Clerk's session cookie can be long-lived; this bounds the *visible*
+ * session to half an hour of actual use.
+ */
+const IdleGuard: React.FC = () => {
+  const { signOut } = useClerk();
+  const handled = useRef(false);
+
+  useEffect(() => {
+    const stop = startIdleWatch({
+      onIdle: () => {
+        if (handled.current) return;
+        handled.current = true;
+        try {
+          window.sessionStorage.setItem(SESSION_EXPIRED_KEY, '1');
+          window.sessionStorage.setItem(SESSION_IDLE_KEY, '1');
+        } catch {
+          /* non-fatal */
+        }
+        signOut().catch(() => undefined);
+      },
+    });
+    return stop;
+  }, [signOut]);
+
+  return null;
 };
 
 /**
@@ -487,6 +529,7 @@ const App: React.FC = () => {
       ) : (
         <Router>
           <SessionExpiryGuard />
+        <IdleGuard />
           <Routes>
             <Route path="/sign-in" element={<SignInPage />} />
             <Route path="/sign-up" element={<SignUpPage />} />

@@ -906,7 +906,8 @@ class AnalyticsSnapshot(Base):
 
 # ---------------------------------------------------------------------------
 # Team model (TRD Ch17 §17.7) — memberships + invitations. The owner is the
-# businesses.owner_id row; these tables grant the five future roles.
+# businesses.owner_id row; these tables grant the operational roles.
+# role: owner (implicit) | manager | cashier | sales | inventory | accountant | viewer
 # ---------------------------------------------------------------------------
 class BusinessMember(Base):
     """A non-owner user with a role inside one business."""

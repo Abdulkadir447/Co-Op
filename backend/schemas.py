@@ -565,7 +565,9 @@ class TeamMemberOut(BaseModel):
 
 class TeamInviteCreate(BaseModel):
     email: EmailStr
-    role: str = Field(pattern="^(manager|sales|inventory|accountant|viewer)$")
+    # The rank check (who may grant what) lives in team.py, not here: the
+    # schema does not know who is asking.
+    role: str = Field(pattern="^(manager|cashier|sales|inventory|accountant|viewer)$")
 
 
 class TeamInviteAccept(BaseModel):
@@ -582,7 +584,7 @@ class TeamInviteOut(BaseModel):
 
 
 class TeamRoleUpdate(BaseModel):
-    role: str = Field(pattern="^(manager|sales|inventory|accountant|viewer)$")
+    role: str = Field(pattern="^(manager|cashier|sales|inventory|accountant|viewer)$")
 
 
 class TeamResponse(BaseModel):

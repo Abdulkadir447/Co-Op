@@ -2,3 +2,4 @@
 export { coopAuthAppearance } from './appearance';
 export { default as CoopOfflineBanner } from './CoopOfflineBanner';
 export { ClerkErrorBoundary } from './ClerkErrorBoundary';
+export * from './idle';

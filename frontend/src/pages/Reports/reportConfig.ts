@@ -70,7 +70,21 @@ export interface ReportData {
 // Filter state — the ONE contract shared by the screen, exports and the AI.
 // ---------------------------------------------------------------------------
 
-export type PeriodPreset = '30d' | '90d' | 'month' | 'last_month' | 'all' | 'custom';
+/**
+ * Summary periods. The first three are the ones a shop actually says out loud
+ * — "today", "this week", "this month" — and they are the reason this list is
+ * ordered the way it is. `custom` is not a period but the absence of one: it
+ * means the two date inputs beside the chips are in charge.
+ */
+export type PeriodPreset =
+  | 'today'
+  | 'week'
+  | 'month'
+  | 'last_month'
+  | '30d'
+  | '90d'
+  | 'all'
+  | 'custom';
 export type CompareMode = 'none' | 'previous_period' | 'previous_month' | 'previous_year';
 
 export interface ReportFilterState {
@@ -103,10 +117,12 @@ export const REPORT_META: Record<ReportKey, { label: string; blurb: string }> = 
 };
 
 export const PERIOD_PRESETS: Array<{ key: PeriodPreset; label: string }> = [
-  { key: '30d', label: 'Last 30 days' },
-  { key: '90d', label: 'Last 90 days' },
+  { key: 'today', label: 'Today' },
+  { key: 'week', label: 'This week' },
   { key: 'month', label: 'This month' },
   { key: 'last_month', label: 'Last month' },
+  { key: '30d', label: 'Last 30 days' },
+  { key: '90d', label: 'Last 90 days' },
   { key: 'all', label: 'All time' },
 ];
 
@@ -117,17 +133,31 @@ export const COMPARE_OPTIONS: Array<{ key: CompareMode; label: string }> = [
   { key: 'previous_year', label: 'Previous year' },
 ];
 
-/** Compute from/to (YYYY-MM-DD) for a preset relative to today. */
+/**
+ * Compute from/to (YYYY-MM-DD) for a preset relative to today.
+ *
+ * Deliberately local-calendar arithmetic, not UTC. `toISOString()` on a date at
+ * 23:30 in Lagos (UTC+1) returns *tomorrow's* date, which silently moves a
+ * day's takings into the next day's summary — the one number a shopkeeper
+ * would notice was wrong. `iso()` below formats from the local parts instead.
+ */
 export function presetDates(preset: PeriodPreset, today = new Date()): { from: string; to: string } {
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const to = iso(today);
   switch (preset) {
+    case 'today':
+      return { from: to, to };
+    case 'week':
+      // Monday to today. A trading week is Mon–Sun here; Sunday-start would put
+      // Saturday's rush in the wrong week for most Nigerian shops.
+      return { from: iso(startOfWeek(today)), to };
+    case 'month':
+      return { from: iso(new Date(today.getFullYear(), today.getMonth(), 1)), to };
     case '30d':
       return { from: iso(new Date(today.getTime() - 29 * 86400000)), to };
     case '90d':
       return { from: iso(new Date(today.getTime() - 89 * 86400000)), to };
-    case 'month':
-      return { from: iso(new Date(today.getFullYear(), today.getMonth(), 1)), to };
     case 'last_month': {
       const firstThis = new Date(today.getFullYear(), today.getMonth(), 1);
       const lastPrev = new Date(firstThis.getTime() - 86400000);
@@ -140,6 +170,19 @@ export function presetDates(preset: PeriodPreset, today = new Date()): { from: s
       // keeps presetDates total just in case.
       return { from: iso(new Date(today.getTime() - 29 * 86400000)), to };
   }
+}
+
+/**
+ * Monday of the week containing `d`, at local midnight.
+ *
+ * Exported because the label ("This week") and the range must agree; a test
+ * asserts they do for every day of a week.
+ */
+export function startOfWeek(d: Date): Date {
+  const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  // getDay(): 0 = Sunday. Map Sunday to 6 so Monday is always 0.
+  const offset = (copy.getDay() + 6) % 7;
+  return new Date(copy.getFullYear(), copy.getMonth(), copy.getDate() - offset);
 }
 
 /** Currency formatting that mirrors the rest of the app (Naira). */

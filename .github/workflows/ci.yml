@@ -98,6 +98,12 @@ jobs:
       - name: Unit tests (local analytics port fidelity)
         run: pnpm --filter ./frontend test
 
+      # Browser-free suites for the two behaviours with a clock and a calendar
+      # in them: the 30-minute idle sign-out and the summary periods. Both are
+      # driven by injected time, so they are fast and deterministic.
+      - name: Idle sign-out + summary period tests
+        run: pnpm --filter ./frontend test:idle
+
       # VITE_CLERK_PUBLISHABLE_KEY is a build-time hard requirement: Vite
       # inlines it, and a build without it would emit a bundle that throws on
       # load (see frontend/vite.config.ts). CI has no Clerk instance and never
