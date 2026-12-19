@@ -115,6 +115,11 @@ inbox, user interviews, pricing strategy, marketing/SEO/ads, social handles,
 analytics, insurance, hiring, and ongoing backups/monitoring. These are real
 launch tasks but no amount of code completes them.
 
+For the Farm Centre pilot specifically, three ready-to-use documents exist:
+`docs/PILOT_AGREEMENT.md` (60-day free trial terms), `docs/PILOT_NDPR.md`
+(one-page NDPR data notice), and `docs/PILOT_DRILL.md` (airplane-mode drill
+to run before every handover).
+
 ---
 
 ## Bottom line — the short "before Sunday" list
