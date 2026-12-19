@@ -13,10 +13,12 @@
     "pack": "npm run build:renderer && electron-builder --dir",
     "dist": "npm run build:renderer && electron-builder --publish never",
     "release": "npm run build:renderer && electron-builder --publish always",
+    "read-fuses": "node scripts/readFuses.js",
     "pretest": "node scripts/check-node.js",
     "prestart": "node scripts/check-node.js"
   },
   "devDependencies": {
+    "@electron/fuses": "2.1.3",
     "electron": "33.4.11",
     "electron-builder": "24.13.3"
   },
@@ -55,6 +57,7 @@
       "package.json"
     ],
     "asar": true,
+    "afterPack": "./scripts/afterPack.js",
     "linux": {
       "target": [
         "AppImage"
@@ -96,6 +99,6 @@
     "electron@33.4.11": true
   },
   "engines": {
-    "node": ">=18 <24"
+    "node": ">=22.12 <24"
   }
 }

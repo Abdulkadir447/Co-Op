@@ -39,7 +39,10 @@ Use `python`, not the Windows Store alias, or `py -3.11`. Do not run this while
 **2. `cd electron; npm ci` — a wall of node-gyp / Visual Studio errors**
 
 This one is real, and its cause is **your Node version, not a missing compiler**.
-`better-sqlite3` has prebuilt binaries for Node 18/20/22/23 only. On Node 24
+The floor is Node 22.12 (`@electron/fuses` in the desktop devDependencies is
+ESM-only; `electron/.npmrc` sets `engine-strict=true`, so older Nodes stop
+with EBADENGINE immediately). The ceiling is Node 23: `better-sqlite3` has
+prebuilt binaries for Node 18/20/22/23 only, and on Node 24
 (ABI 137) npm silently falls back to compiling from source, which needs the
 "Desktop development with C++" workload. Two ways out, in order of preference:
 
@@ -292,8 +295,9 @@ pnpm install --frozen-lockfile
 # and is deliberately not a pnpm workspace member, so pnpm would ignore the
 # committed lockfile.)
 #
-# Requires Node 18, 20, 22 or 23. better-sqlite3 ships prebuilt binaries only
-# for those ABIs; on Node 24+ npm tries to compile it and fails with
+# Requires Node 22.12+ and <24. engine-strict refuses anything older
+# (ESM-only @electron/fuses needs Node >=22.12) and Node 24+ (better-sqlite3
+# ships no prebuild there; npm tries to compile it and fails with
 # "Could not find any Visual Studio installation to use". That message is
 # misleading — it is an ABI problem, not a missing compiler. Use Node 22 LTS
 # (.nvmrc pins 22.20.0: `nvm use`) and no C++ toolchain is needed.

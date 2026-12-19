@@ -15,8 +15,8 @@
  * (verified against npm 10 and 11). The gate that actually stops it is
  * `engine-strict=true` in electron/.npmrc, which makes npm refuse on Node 24
  * before it downloads anything, because electron/package.json's engines field
- * is `>=18 <24`. This script then runs on `npm test` / `npm start`, where its
- * long-form advice is the useful part.
+ * is `>=22.12 <24` (the floor moved from 18 when @electron/fuses — ESM-only,
+ * Node >=22.12 — joined the devDependencies; engine-strict enforces it).
  *
  * The allowed ABIs below are the win32/linux/darwin x64 prebuilds published on
  * https://github.com/Wiselibs/better-sqlite3/releases for the version pinned in
@@ -34,9 +34,11 @@ const PREBUILT_ABIS = {
 const abi = Number(process.versions.modules);
 const major = Number(process.versions.node.split('.')[0]);
 
-// engines (>=18 <24) and the ABI table must BOTH allow this Node. Node 24 is
-// ABI 137: not in the table, and outside engines — it is the case that used to
-// reach node-gyp and produce a wall of Visual Studio errors.
+// The ABI table must allow this Node (the engines range >=22.12 <24 is a
+// separate gate, enforced by engine-strict during install — this script only
+// runs afterwards, on `npm test` / `npm start`). Node 24 is ABI 137: not in
+// the table, and outside engines — it is the case that used to reach node-gyp
+// and produce a wall of Visual Studio errors.
 if (PREBUILT_ABIS[abi] && major >= 18 && major < 24) {
   process.exit(0);
 }

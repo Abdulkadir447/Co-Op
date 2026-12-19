@@ -177,6 +177,14 @@ jobs:
         working-directory: electron
         run: npx electron-builder --win --publish never
 
+      # End-to-end proof that the afterPack hook ran and the shipped .exe
+      # really carries the hardened fuse states (the hook read-backs during
+      # the build; this re-reads the file on disk afterwards, so a hook that
+      # silently never ran would fail here).
+      - name: Verify fuses in the packaged exe
+        working-directory: electron
+        run: npm run read-fuses
+
       - name: List what was built
         working-directory: electron
         run: Get-ChildItem dist -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize

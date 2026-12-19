@@ -102,3 +102,37 @@ say the installer is unsigned, and `/trial` must not imply otherwise. When a
 certificate is bought, electron-builder signs automatically from
 `CSC_LINK` / `CSC_KEY_PASSWORD` (or `WIN_CSC_LINK`) in the environment — no
 config change needed.
+
+## Electron fuses
+
+The packaged `.exe` ships with Electron's *fuses* — bits in the binary that
+permanently disable build-time escape hatches. They are flipped by
+`electron/scripts/afterPack.js` (wired via `build.afterPack` in
+`electron/package.json`), which runs after electron-builder renames the
+executable and **before** signing — flipping after a signature would invalidate
+it.
+
+What the shipped binary cannot do any more:
+
+| Fuse | State | Effect |
+| --- | --- | --- |
+| `RunAsNode` | off | `ELECTRON_RUN_AS_NODE=1 Co-op.exe script.js` no longer runs the exe as plain Node |
+| `NodeOptions` | off | `NODE_OPTIONS` / `NODE_EXTRA_CA_CERTS` in the environment are ignored |
+| `NodeCliInspect` | off | `--inspect` / `--inspect-brk` cannot attach a debugger to a production install |
+| `OnlyLoadAppFromAsar` | on | the app can only load from `app.asar`, not a dropped-in `app/` folder |
+
+Deliberately **not** enabled: `EnableEmbeddedAsarIntegrityValidation` on
+Windows. Electron 33 hard-fails at launch when the fuse is on but the `.exe`
+lacks the `ElectronAsar` resource, and electron-builder 24.13.3 only embeds
+that resource on macOS — turning it on today would brick every build. It is
+enabled for macOS builds only (see the comments in `afterPack.js`), and
+`strictlyRequireAllFuses` makes the build fail loudly rather than silently
+inheriting a default whenever a future Electron adds a new fuse.
+
+Verification, two layers:
+
+- The hook reads the wire back immediately after flipping and refuses to
+  package on any mismatch.
+- `npm run read-fuses` (also a step in the `desktop.yml` workflow) re-reads
+  the finished `.exe`: `dist/win-unpacked/Co-op.exe` by default, or pass a
+  path. Each line prints `ok`/`FAIL` per fuse and exits non-zero on drift.
