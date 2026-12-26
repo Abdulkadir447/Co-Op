@@ -39,10 +39,11 @@ services:
     # for a new web service); the dashboard shows it as "Starter".
     plan: 0.5c-512mb
 
-    # Set this to the region closest to your Supabase project (Supabase
-    # Dashboard → Project Settings → Database → Region). Every request the
-    # app makes is a database round-trip, so region distance is the latency.
-    # region: frankfurt
+    # Frankfurt = the region your Supabase project actually runs in
+    # (project clowtikdlkyjxopksash, region eu-central-1 — verified 2026-10-23).
+    # Every request the app makes is a database round-trip, so region distance
+    # IS the latency. Do not change this without changing the Supabase region.
+    region: frankfurt
 
     # The requirements file is NOT at the repo root, so the install is explicit.
     buildCommand: pip install -r backend/requirements.txt
@@ -79,10 +80,17 @@ services:
         value: "3.11.11"
 
       # ---- REQUIRED: the app refuses to start without these --------------
-      # Supabase → Project Settings → Database → Connection string → URI,
-      # SESSION pooler (port 5432), NOT the transaction pooler (6543) and
-      # NOT the project URL. backend/config.py rewrites postgres:// to
-      # postgresql+asyncpg:// for you.
+      # Your Supabase project (verified 2026-10-23):
+      #   project ref  clowtikdlkyjxopksash   ("CoOp", ACTIVE_HEALTHY)
+      #   region       eu-central-1  -> Render region: frankfurt
+      #   Postgres     17.11
+      # Use the SESSION pooler (port 5432), not the transaction pooler (6543):
+      # alembic needs a persistent connection and transactional DDL.
+      #   postgresql://postgres.clowtikdlkyjxopksash:<DB_PASSWORD>
+      #     @aws-0-eu-central-1.pooler.supabase.com:5432/postgres
+      # The password is NOT retrievable by API — copy it from Supabase →
+      # Project Settings → Database → Connection string (or reset it there).
+      # backend/config.py rewrites postgres:// to postgresql+asyncpg:// for you.
       - key: DATABASE_URL
         sync: false
       # <instance>.clerk.accounts.dev — the token issuer / JWKS host.
