@@ -1,0 +1,150 @@
+# Render Blueprint — the Co-op API (FastAPI backend).
+#
+# WHAT THIS CREATES: one web service (the API). It does NOT create a database.
+# Co-op's Postgres lives in Supabase, and the same Supabase project provides
+# Storage (business logos), RLS and the marketing site's trial form. See
+# docs/SUPABASE_PROVISIONING.md and docs/DEPLOY_POSTGRES.md.
+#
+# HOW TO DEPLOY
+#   Render Dashboard → New → Blueprint Instance → pick this repository →
+#   choose the branch → Render asks for every variable marked `sync: false`.
+#   That prompt IS the secret-handling story: no secret is written in this
+#   file, and none of them ever reach git.
+#
+# BRANCH: deliberately not set here. When a Blueprint and its service use the
+#   same repo, Render follows the BLUEPRINT's branch — the one you pick when
+#   you create the Blueprint. As of 2026-10-23 the repo's default branch
+#   (master) does NOT contain the pilot code: that is PR #7 (branch
+#   arena/06237ab6-co-op). Merge PR #7 first, or create the Blueprint from the
+#   branch you actually intend to run. Deploying the wrong branch is the most
+#   expensive mistake available here: the API comes up green and is missing
+#   the feature you deployed it for.
+#
+# EVERYTHING BELOW WAS CHECKED AGAINST THE CODE IN THIS REPOSITORY ON
+# 2026-10-23 — not against the (stale) docs. Notes are inline.
+services:
+  - type: web
+    name: coop-api
+    runtime: python
+
+    # Starter ($7/mo, 512 MB, 0.5 CPU). NOT Free, for two concrete reasons:
+    #   1. `preDeployCommand` is a paid-plan feature. On Free, migrations
+    #      would have to run in the build command — which also runs for every
+    #      branch build and preview, so a branch could migrate production.
+    #   2. Free web services SPIN DOWN after 15 minutes without inbound
+    #      traffic and take ~1 minute to wake. The desktop app syncs every 60
+    #      seconds (config/*.json sync.intervalSeconds), so a Free instance
+    #      would hand each shop a cold-start 502 on a regular basis.
+    # 0.5c-512mb is the current plan ID for that tier (and Render's default
+    # for a new web service); the dashboard shows it as "Starter".
+    plan: 0.5c-512mb
+
+    # Set this to the region closest to your Supabase project (Supabase
+    # Dashboard → Project Settings → Database → Region). Every request the
+    # app makes is a database round-trip, so region distance is the latency.
+    # region: frankfurt
+
+    # The requirements file is NOT at the repo root, so the install is explicit.
+    buildCommand: pip install -r backend/requirements.txt
+
+    # Migrations run on the deploy instance, after the build and BEFORE the new
+    # build takes traffic. `alembic.ini` is at the repo root and points at
+    # backend/alembic, so this runs from the repo root (the build's cwd).
+    # If this command fails, the deploy fails and the previous build keeps
+    # serving — which is the behaviour you want.
+    preDeployCommand: alembic upgrade head
+
+    # $PORT is Render's; the app must bind 0.0.0.0 on it or Render cannot
+    # route traffic to it. --proxy-headers + --forwarded-allow-ips make
+    # request.client.host the REAL client IP (Render's proxy is the only way
+    # in), which is what the /admin/* rate limiter keys on.
+    startCommand: >-
+      COOP_COMMIT=${RENDER_GIT_COMMIT:-unknown}
+      uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+      --proxy-headers --forwarded-allow-ips '*'
+
+    # /healthcheck returns 200 only when the API AND the database are usable,
+    # and 503 when the schema is behind the running code. That makes the
+    # deploy fail loudly instead of serving a broken API — but it means the
+    # pre-deploy migration MUST work, or every deploy fails.
+    healthCheckPath: /healthcheck
+
+    envVars:
+      # ---- Fixed configuration (no secret) -----------------------------
+      - key: COOP_ENV
+        value: production
+      # Render's default Python is now 3.14; this app is pinned to the 3.11
+      # line that CI proves green (fastapi 0.104.1 + pydantic 2.x).
+      - key: PYTHON_VERSION
+        value: "3.11.11"
+
+      # ---- REQUIRED: the app refuses to start without these --------------
+      # Supabase → Project Settings → Database → Connection string → URI,
+      # SESSION pooler (port 5432), NOT the transaction pooler (6543) and
+      # NOT the project URL. backend/config.py rewrites postgres:// to
+      # postgresql+asyncpg:// for you.
+      - key: DATABASE_URL
+        sync: false
+      # <instance>.clerk.accounts.dev — the token issuer / JWKS host.
+      # The dev instance is refused in production.
+      - key: CLERK_FRONTEND_API
+        sync: false
+      # Comma-separated origins that may send a Clerk token (the azp claim).
+      # Leave this EMPTY and every browser token is rejected (403) even
+      # though the app starts — the desktop app is unaffected because it
+      # sends no azp.
+      - key: CLERK_ALLOWED_ORIGINS
+        sync: false
+      # Comma-separated CORS origins. config/production.json ships a
+      # PLACEHOLDER origin, so the app starts with the wrong list instead of
+      # refusing to start — set this explicitly.
+      - key: CORS_ORIGINS
+        sync: false
+      # Absolute URL of the deployed web app (links in emails, team invites).
+      - key: APP_BASE_URL
+        sync: false
+
+      # ---- Required for a feature to work (app boots without them) -------
+      # Business logo upload (POST /business/logo answers 503 without these).
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: coop-assets
+      # Pilot licences: without a signing key /admin/generate-license and
+      # /licenses/activate answer 503 and NO key can be minted.
+      - key: LICENSE_SIGNING_KEY
+        sync: false
+      - key: LICENSE_ADMIN_TOKENS
+        sync: false
+      # Paystack: without the secret, checkout redirects and the money is
+      # taken, but the charge can never be confirmed and no plan upgrades.
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: PAYSTACK_CALLBACK_URL
+        sync: false
+      - key: PAYSTACK_ALLOWED_CALLBACK_HOSTS
+        sync: false
+      # Ask Zeno (optional): without it the assistant falls back to the
+      # deterministic offline engine. Never blocks core operations.
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_MODEL
+        value: openai/gpt-4o-mini
+      # Email (daily summary, team invites, feedback). Without a channel the
+      # mail is composed but not sent.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM
+        sync: false
+      - key: FEEDBACK_INBOX
+        sync: false
+      - key: SUPPORT_INBOX
+        sync: false
+      # In-app platform console (/platform/*). Empty = console closed.
+      - key: COOP_PLATFORM_ADMINS
+        sync: false
+      # Optional: POST security events to a Slack/Discord webhook.
+      - key: SECURITY_ALERT_WEBHOOK
+        sync: false

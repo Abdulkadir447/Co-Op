@@ -146,7 +146,9 @@ order:
      program and Supabase cannot run it (its serverless functions are
      Deno/TypeScript). Host it on Render / Railway / Fly.io and give it
      `DATABASE_URL` = the Supabase connection string. **That host's URL is the
-     one step 4 bakes into the installer.**
+     one step 4 bakes into the installer.** For Render specifically, follow
+     **`docs/RENDER_DEPLOY.md`** — it has the Blueprint (`render.yaml`), the
+     full environment-variable table, and the post-deploy checks.
 2. **Clerk:** production instance, then the security settings (MFA, session
    lifetime, password policy, rate limits). The *secret* key is not needed by
    this backend — it verifies tokens against the instance's public JWKS. What
