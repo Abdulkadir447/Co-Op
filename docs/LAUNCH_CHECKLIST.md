@@ -85,7 +85,7 @@ ops/infra · ➖ not code (business/legal/marketing).
 
 | Item | Status |
 |---|---|
-| React site, pricing in **dollars**, brand "CO OP", weave logo (no letters) | ✅ |
+| React site, pricing in **Naira**, brand "Co-op", "C that holds the shop" mark (see `brand/BRAND.md`) | ✅ |
 | App-download CTA, founders-video slot, app-page visuals, configurable contact email | ✅ |
 | OG/Twitter meta | ➖ Intentionally removed per product decision. |
 | Domain + deploy | 🚧 Operator. |
@@ -115,6 +115,11 @@ inbox, user interviews, pricing strategy, marketing/SEO/ads, social handles,
 analytics, insurance, hiring, and ongoing backups/monitoring. These are real
 launch tasks but no amount of code completes them.
 
+For the Farm Centre pilot specifically, three ready-to-use documents exist:
+`docs/PILOT_AGREEMENT.md` (60-day free trial terms), `docs/PILOT_NDPR.md`
+(one-page NDPR data notice), and `docs/PILOT_DRILL.md` (airplane-mode drill
+to run before every handover).
+
 ---
 
 ## Bottom line — the short "before Sunday" list
@@ -141,7 +146,9 @@ order:
      program and Supabase cannot run it (its serverless functions are
      Deno/TypeScript). Host it on Render / Railway / Fly.io and give it
      `DATABASE_URL` = the Supabase connection string. **That host's URL is the
-     one step 4 bakes into the installer.**
+     one step 4 bakes into the installer.** For Render specifically, follow
+     **`docs/RENDER_DEPLOY.md`** — it has the Blueprint (`render.yaml`), the
+     full environment-variable table, and the post-deploy checks.
 2. **Clerk:** production instance, then the security settings (MFA, session
    lifetime, password policy, rate limits). The *secret* key is not needed by
    this backend — it verifies tokens against the instance's public JWKS. What

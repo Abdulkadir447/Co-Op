@@ -1,8 +1,9 @@
 /**
  * Settings → Team (TRD Ch17 §17.7).
  *
- * The owner manages members and invitations (the five future roles);
- * managers see the roster read-only; other roles get a note. Backend
+ * The owner manages everyone: managers, cashiers and the staff seats. A
+ * manager adds and removes cashiers only — never a peer manager, never the
+ * owner. Other roles read the roster and get a note. Backend
  * enforcement mirrors this exactly — the client only hides what the
  * backend already refuses.
  */
@@ -15,18 +16,25 @@ import { CoopButton, CoopCard } from '../../../components/ui';
 import { useCoopTheme } from '../../../theme-provider';
 import { spacing, type } from '../../../theme';
 import { useApiClient, ApiError } from '../../../services/api/client';
-import { useTeamRole } from '../../../hooks/useTeamRole';
+import {
+  useTeamRole,
+  canManage,
+  canManageAnyTeam,
+  grantableRoles,
+} from '../../../hooks/useTeamRole';
 
 export const TEAM_ROLE_LABELS: Record<string, string> = {
   owner: 'Business Owner',
   manager: 'Manager',
+  cashier: 'Cashier',
   sales: 'Sales Staff',
   inventory: 'Inventory Staff',
   accountant: 'Accountant',
   viewer: 'Read-only Viewer',
 };
 
-const ROLE_OPTIONS = ['manager', 'sales', 'inventory', 'accountant', 'viewer'].map((r) => ({
+const ALL_ROLE_KEYS = ['manager', 'cashier', 'sales', 'inventory', 'accountant', 'viewer'];
+const ROLE_OPTIONS = ALL_ROLE_KEYS.map((r) => ({
   value: r,
   label: TEAM_ROLE_LABELS[r],
 }));
@@ -53,7 +61,15 @@ const TeamSection: React.FC<{ messageApi: MessageInstance }> = ({ messageApi }) 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState('manager');
+  // Defaults to the first role this user is allowed to hand out — a manager
+  // lands on "Cashier", the owner on "Manager".
+  const [inviteRole, setInviteRole] = useState('cashier');
+  const assignable = grantableRoles(role);
+  const invitable = ALL_ROLE_KEYS.filter((r) => assignable.includes(r));
+
+  useEffect(() => {
+    if (invitable.length > 0 && !invitable.includes(inviteRole)) setInviteRole(invitable[0]);
+  }, [role]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -132,11 +148,14 @@ const TeamSection: React.FC<{ messageApi: MessageInstance }> = ({ messageApi }) 
       title: 'Role',
       dataIndex: 'role',
       render: (_v, row) =>
-        role === 'owner' ? (
+        // Two gates, matching the backend: senior to this person, and senior
+        // enough to hand out the role you are moving them into. A manager sees
+        // a read-only tag on another manager rather than a dropdown that 403s.
+        canManage(role, row.role) && assignable.length > 0 ? (
           <Select
             size="small"
             value={row.role}
-            options={ROLE_OPTIONS}
+            options={ROLE_OPTIONS.filter((o) => assignable.includes(o.value))}
             onChange={(next) => void changeRole(row.user_id, next)}
             style={{ width: 170 }}
           />
@@ -147,11 +166,12 @@ const TeamSection: React.FC<{ messageApi: MessageInstance }> = ({ messageApi }) 
         ),
     },
   ];
-  if (role === 'owner') {
+  if (canManageAnyTeam(role)) {
     memberColumns.push({
       title: '',
       key: 'actions',
-      render: (_v, row) => (
+      render: (_v, row) =>
+        canManage(role, row.role) ? (
         <Popconfirm
           title="Remove this member?"
           description="They lose access immediately."
@@ -161,7 +181,7 @@ const TeamSection: React.FC<{ messageApi: MessageInstance }> = ({ messageApi }) 
             Remove
           </CoopButton>
         </Popconfirm>
-      ),
+        ) : null,
     });
   }
 
@@ -174,12 +194,12 @@ const TeamSection: React.FC<{ messageApi: MessageInstance }> = ({ messageApi }) 
     },
     { title: 'Status', dataIndex: 'status', render: (s: string) => <Tag>{s}</Tag> },
   ];
-  if (role === 'owner') {
+  if (canManageAnyTeam(role)) {
     inviteColumns.push({
       title: '',
       key: 'actions',
       render: (_v, row) =>
-        row.status === 'pending' ? (
+        row.status === 'pending' && canManage(role, row.role) ? (
           <Popconfirm
             title="Revoke this invitation?"
             description="The link stops working immediately."
@@ -195,18 +215,22 @@ const TeamSection: React.FC<{ messageApi: MessageInstance }> = ({ messageApi }) 
 
   return (
     <CoopCard title="Team">
-      {role !== 'owner' && role !== 'manager' ? (
+      {!canManageAnyTeam(role) ? (
         <Typography.Paragraph type="secondary" style={{ ...type.bodyCompact }}>
           Your role ({TEAM_ROLE_LABELS[role ?? ''] ?? role}) is managed by the business owner.
         </Typography.Paragraph>
       ) : (
         <Space direction="vertical" size={spacing.lg} style={{ width: '100%' }}>
-          {role === 'owner' && (
-            <CoopCard title="Invite someone">
+          {invitable.length > 0 && (
+            <CoopCard title={role === 'manager' ? 'Add a cashier' : 'Invite someone'}>
               <Alert
                 type="info"
                 showIcon
-                message="The invitee signs in with the invited email, then accepts from the join screen."
+                message={
+                  role === 'manager'
+                    ? 'A manager can add cashiers. Only the business owner can add or remove a manager.'
+                    : 'The invitee signs in with the invited email, then accepts from the join screen.'
+                }
                 style={{ marginBottom: spacing.md }}
               />
               <Form layout="inline" onFinish={() => void sendInvite()}>

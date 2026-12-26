@@ -58,9 +58,12 @@ const ReportFilters: React.FC<ReportFiltersProps> = ({
         borderRadius: radius.lg,
       }}
     >
-      {/* Period presets */}
+      {/* Period presets, then Custom — which is a chip like the others rather
+          than a pair of anonymous date inputs sitting beside them. Choosing it
+          reveals the date range; the range does not change the period until
+          both dates are valid. */}
       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-        {PERIOD_PRESETS.map((p) => (
+        {[...PERIOD_PRESETS, { key: 'custom' as const, label: 'Custom' }].map((p) => (
           <button
             key={p.key}
             type="button"
@@ -70,7 +73,7 @@ const ReportFilters: React.FC<ReportFiltersProps> = ({
               background: preset === p.key ? colors.primary : 'transparent',
               color: preset === p.key ? colors.onPrimary : colors.onSurfaceVariant,
               fontWeight: 600,
-              fontSize: 12.5,
+              fontSize: 12,
               borderRadius: radius.full,
               padding: '6px 12px',
               cursor: 'pointer',
@@ -82,12 +85,26 @@ const ReportFilters: React.FC<ReportFiltersProps> = ({
         ))}
       </div>
 
-      {/* Custom range (always available; drives from/to directly) */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      {/* The range inputs only exist once Custom is chosen. Showing them
+          against "This month" implies they do something, and they do not. */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          // Hidden rather than unmounted: keeping the inputs mounted preserves
+          // focus and any half-typed date when the chip is toggled.
+          visibility: preset === 'custom' ? 'visible' : 'hidden',
+          height: preset === 'custom' ? undefined : 0,
+          overflow: 'hidden',
+        }}
+        aria-hidden={preset !== 'custom'}
+      >
         <input
           type="date"
           value={from}
           onChange={(e) => onCustomRange(e.target.value, to)}
+          max={to || undefined}
           aria-label="From date"
           style={selectStyle(colors)}
         />
@@ -96,6 +113,7 @@ const ReportFilters: React.FC<ReportFiltersProps> = ({
           type="date"
           value={to}
           onChange={(e) => onCustomRange(from, e.target.value)}
+          min={from || undefined}
           aria-label="To date"
           style={selectStyle(colors)}
         />
@@ -104,7 +122,7 @@ const ReportFilters: React.FC<ReportFiltersProps> = ({
       <div aria-hidden style={{ width: 1, height: 26, background: colors.borderSubtle }} />
 
       {/* Comparison */}
-      <label style={{ display: 'flex', alignItems: 'center', gap: 6, ...type.bodyCompact, fontSize: 12.5, color: colors.onSurfaceVariant }}>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 6, ...type.bodyCompact, fontSize: 12, color: colors.onSurfaceVariant }}>
         Compare
         <select value={compare} onChange={(e) => onCompare(e.target.value as CompareMode)} aria-label="Comparison period" style={selectStyle(colors)}>
           {COMPARE_OPTIONS.map((c) => (
@@ -115,7 +133,7 @@ const ReportFilters: React.FC<ReportFiltersProps> = ({
 
       {/* Category */}
       {categories.length > 0 && (
-        <label style={{ display: 'flex', alignItems: 'center', gap: 6, ...type.bodyCompact, fontSize: 12.5, color: colors.onSurfaceVariant }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6, ...type.bodyCompact, fontSize: 12, color: colors.onSurfaceVariant }}>
           Category
           <select value={category} onChange={(e) => onCategory(e.target.value)} aria-label="Category filter" style={selectStyle(colors)}>
             <option value="">All categories</option>

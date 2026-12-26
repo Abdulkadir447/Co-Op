@@ -20,6 +20,7 @@ import type { TeamInviteIdentity } from '../../repositories/identity';
 const ROLE_LABELS: Record<string, string> = {
   owner: 'Business Owner',
   manager: 'Manager',
+  cashier: 'Cashier',
   sales: 'Sales Staff',
   inventory: 'Inventory Staff',
   accountant: 'Accountant',

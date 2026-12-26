@@ -12,9 +12,13 @@
     "build:renderer": "npm --prefix ../frontend run build && node scripts/copy-renderer.js",
     "pack": "npm run build:renderer && electron-builder --dir",
     "dist": "npm run build:renderer && electron-builder --publish never",
-    "release": "npm run build:renderer && electron-builder --publish always"
+    "release": "npm run build:renderer && electron-builder --publish always",
+    "read-fuses": "node scripts/readFuses.js",
+    "pretest": "node scripts/check-node.js",
+    "prestart": "node scripts/check-node.js"
   },
   "devDependencies": {
+    "@electron/fuses": "2.1.3",
     "electron": "33.4.11",
     "electron-builder": "24.13.3"
   },
@@ -43,14 +47,17 @@
       "sync.js",
       "platform.js",
       "security.js",
+      "sessionClear.js",
       "apiOrigin.js",
       "api-origin.json",
       "db/**/*",
       "renderer-dist/**/*",
       "coop-icon.png",
+      "coop-icon.ico",
       "package.json"
     ],
     "asar": true,
+    "afterPack": "./scripts/afterPack.js",
     "linux": {
       "target": [
         "AppImage"
@@ -72,7 +79,7 @@
           ]
         }
       ],
-      "icon": "coop-icon.png",
+      "icon": "coop-icon.ico",
       "artifactName": "${productName}-${version}-setup.${ext}"
     },
     "nsis": {
@@ -92,6 +99,6 @@
     "electron@33.4.11": true
   },
   "engines": {
-    "node": ">=18 <24"
+    "node": ">=22.12 <24"
   }
 }

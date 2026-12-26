@@ -3,8 +3,11 @@
  * PageHeader · CoopCard section menu · one real section per entry.
  *
  * Every section in the menu is implemented (no "coming soon" panels):
- *   Company · Licence · Appearance · AI · Notifications · Security
+ *   Company · Licence · Team · Appearance · AI · Notifications · Security
  *   · Backup & Restore · Sync · Audit Log · About
+ *
+ * There is deliberately no "what Zeno learned" panel: adaptation is not a
+ * surface the owner administers, it is behaviour they notice.
  *
  * Company + AI read/write the tenant settings through the shared hook here;
  * the other sections own their state (theme, device prefs, Clerk, sync
@@ -15,6 +18,7 @@ import { Col, Menu, Row, message } from 'antd';
 import {
   AuditOutlined,
   BankOutlined,
+  TagsOutlined,
   BellOutlined,
   CloudSyncOutlined,
   DatabaseOutlined,
@@ -38,6 +42,7 @@ import SyncSection from './sections/SyncSection';
 import AuditLogSection from './sections/AuditLogSection';
 import AboutSection from './sections/AboutSection';
 import TeamSection from './sections/TeamSection';
+import CategoriesSection from './sections/CategoriesSection';
 import { useTeamRole } from '../../hooks/useTeamRole';
 import { TeamOutlined } from '@ant-design/icons';
 
@@ -45,6 +50,7 @@ const SECTIONS = [
   { key: 'company', label: 'Company', icon: <BankOutlined />, ownerOnly: true },
   { key: 'licence', label: 'Licence', icon: <SafetyCertificateOutlined />, ownerOnly: true },
   { key: 'team', label: 'Team', icon: <TeamOutlined />, teamVisible: true },
+  { key: 'categories', label: 'Categories', icon: <TagsOutlined /> },
   { key: 'appearance', label: 'Appearance', icon: <SkinOutlined /> },
   { key: 'ai', label: 'AI', icon: <RobotOutlined /> },
   { key: 'notifications', label: 'Notifications', icon: <BellOutlined /> },
@@ -101,6 +107,8 @@ const SettingsPage: React.FC = () => {
         return <AuditLogSection />;
       case 'team':
         return <TeamSection messageApi={messageApi} />;
+      case 'categories':
+        return <CategoriesSection messageApi={messageApi} />;
       case 'about':
         return <AboutSection />;
       default:

@@ -14,6 +14,12 @@ export interface ProductValues {
   name: string;
   description?: string | null;
   category?: string | null;
+  /**
+   * Category record (backend 0028). Local mode ignores it — the offline schema
+   * predates categories and keeps the string, which is the field every local
+   * screen reads anyway.
+   */
+  category_id?: number | null;
   unit_price: number;
   cost_price?: number | null;
   current_stock: number;

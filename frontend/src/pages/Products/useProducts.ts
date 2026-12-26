@@ -15,6 +15,8 @@ export interface Product {
   name: string;
   description: string | null;
   category: string | null;
+  /** Set when the product was assigned a category record (0028). */
+  category_id?: number | null;
   unit_price: number;
   cost_price: number | null;
   current_stock: number;
@@ -35,6 +37,9 @@ export interface ProductFormValues {
   name: string;
   description?: string;
   category?: string;
+  /** Forward path to the categories table (0028). The server mirrors the
+   *  chosen category's name into `category`, so the string stays in step. */
+  category_id?: number;
   unit_price: number;
   cost_price?: number;
   current_stock: number;
@@ -83,6 +88,7 @@ export function useProducts() {
         name: String(r.name ?? ''),
         description: (r.description as string | null) ?? null,
         category: (r.category as string | null) ?? null,
+        category_id: (r.category_id as number | null) ?? null,
         unit_price: Number(r.unit_price ?? 0),
         cost_price: (r.cost_price as number | null) ?? null,
         current_stock: Number(r.current_stock ?? 0),

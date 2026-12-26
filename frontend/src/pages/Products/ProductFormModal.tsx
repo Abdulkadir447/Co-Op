@@ -8,14 +8,15 @@
  * with $ prefixes, the honest "Generate Product Description" AI box, the
  * "Delete Product" footer action in edit mode, and design-matched hints.
  */
-import React, { useEffect } from 'react';
-import { Col, Form, Input, InputNumber, Row } from 'antd';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Button, Col, Form, Input, InputNumber, Row, Select } from 'antd';
 import { DollarOutlined, DeleteOutlined } from '@ant-design/icons';
 import { radius, spacing, type } from '../../theme';
 import { useCoopTheme } from '../../theme-provider';
 import type { Product, ProductFormValues } from './useProducts';
 import CoopModal from '../../components/ui/CoopModal';
 import AiNoticeBox from '../../components/ui/AiNoticeBox';
+import { useCategories } from './useCategories';
 
 export interface ProductFormModalProps {
   open: boolean;
@@ -26,6 +27,9 @@ export interface ProductFormModalProps {
   /** Edit mode only: opens the destructive delete confirmation. */
   onDelete?: () => void;
 }
+
+/** Sentinel for a legacy free-text category that is not a saved record. */
+const ORPHAN_VALUE = -1;
 
 const hintStyle = (color: string): React.CSSProperties => ({ ...type.bodyCompact, fontSize: 12, color });
 
@@ -40,6 +44,39 @@ const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [form] = Form.useForm<ProductFormValues>();
   const editing = Boolean(product);
 
+  // Categories come from the shop, never a hard-coded list.
+  const {
+    categories,
+    loading: categoriesLoading,
+    create: createCategory,
+  } = useCategories(open);
+  const [newCategory, setNewCategory] = useState('');
+  const [creatingCategory, setCreatingCategory] = useState(false);
+
+  // A product saved before categories existed carries a label but no id. Show
+  // that label as a read-only option so opening the edit form cannot silently
+  // erase a category the shop already chose.
+  const orphanLabel = useMemo(() => {
+    if (!product?.category) return null;
+    const matched = categories.some(
+      (c) => c.name.toLowerCase() === product.category!.toLowerCase(),
+    );
+    return matched ? null : product.category;
+  }, [product, categories]);
+
+  const handleCreateCategory = async () => {
+    const name = newCategory.trim();
+    if (!name) return;
+    setCreatingCategory(true);
+    const created = await createCategory(name);
+    setCreatingCategory(false);
+    if (created) {
+      form.setFieldValue('category_id', created.id);
+      form.setFieldValue('category', created.name);
+      setNewCategory('');
+    }
+  };
+
   useEffect(() => {
     if (!open) return;
     if (product) {
@@ -48,6 +85,9 @@ const ProductFormModal: React.FC<ProductFormModalProps> = ({
         name: product.name,
         description: product.description ?? undefined,
         category: product.category ?? undefined,
+        // Older rows have a label but no id; the picker matches on the name in
+        // that case so editing an existing product does not clear its category.
+        category_id: product.category_id ?? undefined,
         unit_price: product.unit_price,
         cost_price: product.cost_price ?? undefined,
         reorder_level: product.reorder_level,
@@ -100,7 +140,7 @@ const ProductFormModal: React.FC<ProductFormModalProps> = ({
               background: 'transparent',
               color: colors.error,
               fontWeight: 600,
-              fontSize: 13.5,
+              fontSize: 14,
               cursor: 'pointer',
               padding: '6px 8px',
               borderRadius: radius.md,
@@ -136,7 +176,7 @@ const ProductFormModal: React.FC<ProductFormModalProps> = ({
               label={
                 <span>
                   SKU{' '}
-                  <span style={{ ...type.bodyCompact, fontSize: 12, color: colors.outline, fontWeight: 400 }}>
+                  <span style={{ ...type.bodyCompact, fontSize: 12, color: colors.onSurfaceMuted, fontWeight: 400 }}>
                     *Must be unique
                   </span>
                 </span>
@@ -153,10 +193,66 @@ const ProductFormModal: React.FC<ProductFormModalProps> = ({
           <Col xs={24} sm={12}>
             <Form.Item
               label="Category"
-              name="category"
-              rules={[{ max: 100, message: 'Category must be at most 100 characters' }]}
+              name="category_id"
+              // Not required: a shop with one product should not have to invent
+              // a taxonomy before it can record a sale.
             >
-              <Input placeholder="e.g. Beverages" />
+              <Select
+                allowClear
+                showSearch
+                placeholder="e.g. Beverages"
+                loading={categoriesLoading}
+                optionFilterProp="label"
+                options={[
+                  ...categories.map((c) => ({ value: c.id, label: c.name })),
+                  // A product saved before categories existed still shows its
+                  // own label, even if it is not a category record yet.
+                  ...(orphanLabel
+                    ? [{ value: ORPHAN_VALUE, label: `${orphanLabel} (not a saved category)` }]
+                    : []),
+                ]}
+                onChange={(value) => {
+                  // Mirror the name into the legacy string field so anything
+                  // still reading `category` agrees with the picker.
+                  const picked = categories.find((c) => c.id === value);
+                  form.setFieldValue('category', picked ? picked.name : undefined);
+                  if (value === undefined) form.setFieldValue('category', undefined);
+                }}
+                // Create-in-place: the shop should not lose a half-filled form
+                // to go and make a category in another screen.
+                popupRender={(menu) => (
+                  <>
+                    {menu}
+                    <div
+                      style={{
+                        borderTop: `1px solid ${colors.borderSubtle}`,
+                        padding: 8,
+                        display: 'flex',
+                        gap: 6,
+                      }}
+                      onMouseDown={(e) => e.preventDefault()}
+                    >
+                      <Input
+                        size="small"
+                        value={newCategory}
+                        placeholder="New category…"
+                        maxLength={100}
+                        onChange={(e) => setNewCategory(e.target.value)}
+                        onPressEnter={() => void handleCreateCategory()}
+                      />
+                      <Button
+                        size="small"
+                        type="text"
+                        loading={creatingCategory}
+                        disabled={!newCategory.trim()}
+                        onClick={() => void handleCreateCategory()}
+                      >
+                        Add
+                      </Button>
+                    </div>
+                  </>
+                )}
+              />
             </Form.Item>
           </Col>
         </Row>
@@ -179,7 +275,7 @@ const ProductFormModal: React.FC<ProductFormModalProps> = ({
               marginBottom: 12,
               color: colors.primary,
               fontWeight: 600,
-              fontSize: 13.5,
+              fontSize: 14,
             }}
           >
             <DollarOutlined />

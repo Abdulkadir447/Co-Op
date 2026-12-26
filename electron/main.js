@@ -8,6 +8,7 @@ const { bakedApiOrigin } = require('./apiOrigin');
 const { APP_USER_MODEL_ID, backupFileName } = require('./platform');
 const { containNavigation, isExternalSafeUrl, isTrustedSender, rendererPreferences } = require('./security');
 const { initAutoUpdate } = require('./updater');
+const { clearSessionOnStart } = require('./sessionClear');
 
 // ---------------------------------------------------------------------------
 // Content Security Policy for the Co-op desktop app.
@@ -283,7 +284,13 @@ app.on('web-contents-created', (_event, contents) => {
   containNavigation(contents, { openExternal: (url) => shell.openExternal(url) });
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  // Sign in again on every launch: clear Clerk's persisted session BEFORE the
+  // first window exists, or the app would restore the last person's account on
+  // a shared till. See sessionClear.js for why this is not just clearing a
+  // cookie.
+  await clearSessionOnStart(session.defaultSession);
+
     // Taskbar grouping and notifications on Windows use the AppUserModelID;
     // without it the pinned icon reads "Electron". Kept equal to the
     // electron-builder appId (asserted in electron/test/windows.test.js).
